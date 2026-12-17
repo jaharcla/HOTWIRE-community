@@ -1,0 +1,12 @@
+.build/
+.bsp/
+xtool/
+*.ipa
+*.mobileprovision
+*.p12
+*.pem
+*.key
+.env
+*.log
+*.bak
+.DS_Store

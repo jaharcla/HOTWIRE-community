@@ -1,0 +1,4 @@
+version: 1
+bundleID: personal.codex.hotwire
+infoPath: Info.plist
+product: HOTWIRENow
