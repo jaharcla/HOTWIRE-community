@@ -134,7 +134,7 @@ extension HotwireConnection {
         guard permits("runs:read"), let token=controlKey() else { throw HotwireAPIError.scope }
         let runID=try identifier(run)
         let filename=try identifier(name)
-        let url=URL(string: HotwirePublicConfiguration.origin + "/v1/hotwire/runs/")!
+        let url=URL(string:"http://100.93.189.86:20128/v1/hotwire/runs/")!
             .appendingPathComponent(runID).appendingPathComponent("artifacts").appendingPathComponent(filename)
         var request=URLRequest(url:url)
         request.timeoutInterval=60
@@ -170,7 +170,7 @@ extension HotwireConnection {
                       metadata.bytes <= 1_048_576, metadata.bytes >= 0 else {
                     throw NSError(domain:"HOTWIRE storage",code:1,userInfo:[NSLocalizedDescriptionKey:"Storage artifact metadata missing or outside the size limit."])
                 }
-                var req=URLRequest(url:URL(string: HotwirePublicConfiguration.origin + "/v1/hotwire/storage/jobs/\(id)/artifacts/download.bin")!)
+                var req=URLRequest(url:URL(string:"http://100.93.189.86:20128/v1/hotwire/storage/jobs/\(id)/artifacts/download.bin")!)
                 guard let token=controlKey() else { throw URLError(.userAuthenticationRequired) }
                 req.setValue("Bearer " + token,forHTTPHeaderField:"Authorization")
                 req.timeoutInterval=60
@@ -201,7 +201,7 @@ extension HotwireConnection {
     func events(run: String, after: String?, connected: @MainActor () -> Void = {}, receive: @MainActor (HotwireEvent) throws -> Void) async throws {
         guard permits("runs:read") else { throw HotwireAPIError.scope }
         let id = try identifier(run)
-        let url = URL(string: HotwirePublicConfiguration.origin + "/v1/hotwire/runs/\(id)/events")!
+        let url = URL(string:"http://100.93.189.86:20128/v1/hotwire/runs/\(id)/events")!
         guard let token = controlKey() else { throw URLError(.userAuthenticationRequired) }
         var req = URLRequest(url:url)
         req.setValue("Bearer " + token, forHTTPHeaderField:"Authorization")

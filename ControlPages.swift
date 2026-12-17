@@ -923,7 +923,7 @@ struct ControlPageView: View {
         VStack(alignment:.leading,spacing:11) {
             AccentPanel {
                 Text(connection.status).font(.system(size:20,weight:.semibold))
-                footnote("Configured MIATA endpoint")
+                footnote("Private endpoint - 100.93.189.86:20128")
                 if let capabilities=connection.capabilities {
                     MetricLine(label:"Contract version",value:String(capabilities.version))
                     MetricLine(label:"Resources",value:String(capabilities.resources.count))

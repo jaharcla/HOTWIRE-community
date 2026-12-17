@@ -45,7 +45,7 @@ enum HotwireTransport {
         guard paired, let capabilities else { return "unpaired" }
         return String(capabilities.version) + "|" + capabilities.scopes.sorted().joined(separator:",") + "|" + capabilities.resources.sorted().joined(separator:",")
     }
-    private let endpoint = URL(string: HotwirePublicConfiguration.origin + "")!
+    private let endpoint = URL(string: "http://100.93.189.86:20128")!
     private static let tag = Data("hotwire.miata.pair.rsa.v1".utf8)
     private static let service = "personal.hotwire.miata.inference"
     private static let controlService = "personal.hotwire.miata.control.v1"

@@ -73,7 +73,7 @@ protocol ControlDataProviding: Sendable {
 
 struct LiveControlData: ControlDataProviding {
     func serviceSnapshot() async throws -> ServiceSnapshot {
-        let url = URL(string: HotwirePublicConfiguration.origin + "/health")!
+        let url = URL(string:"http://100.93.189.86:20128/health")!
         var request = URLRequest(url:url); request.timeoutInterval=6
         do {
             let (_,response) = try await HotwireTransport.session.data(for:request)
