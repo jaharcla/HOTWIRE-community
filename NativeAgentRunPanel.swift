@@ -153,6 +153,21 @@ struct NativeAgentRunPanel:View {
                 }
             }
             Spacer()
+            if current?.active==true && connection.permits("runs:cancel") {
+                Button {
+                    guard let id=current?.id else {return}
+                    queuedGoal="";queuedAfter=""
+                    Task {await action("cancel",id:id)}
+                } label: {
+                    Label("Stop",systemImage:"stop.fill")
+                        .font(.subheadline.bold())
+                        .foregroundStyle(.red)
+                        .padding(.horizontal,10).padding(.vertical,8)
+                        .background(Color.red.opacity(0.12),in:Capsule())
+                }
+                .disabled(busy || observationStale)
+                .accessibilityLabel("Stop agent")
+            }
             if current != nil && connection.permits("runs:read") {
                 Button {sideChatRun=target;showingSideChat=true} label:{
                     Image(systemName:"bubble.left.and.bubble.right").font(.title3).foregroundStyle(Palette.orange)
@@ -410,6 +425,7 @@ struct NativeAgentRunPanel:View {
         guard !busy,["cancel","resume"].contains(name),current?.id==id else {return}
         guard name=="cancel" ? !observationStale && current?.active==true && connection.permits("runs:cancel"):
             canLaunch && NativeRunRecoveryPolicy.canResume(recoveryObservation,for:target) else {return}
+        if name=="cancel" {queuedGoal="";queuedAfter=""}
         busy=true;defer{busy=false}
         let signature=connection.capabilitySignature
         do {
