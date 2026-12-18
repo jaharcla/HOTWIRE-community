@@ -67,7 +67,7 @@ struct NativeAgentRunPanel:View {
     @State private var objective=""
     @State private var busy=false
     @State private var message=""
-    @State private var stale=false
+    @State private var observationStale=false
     @State private var showWorkers=false
     @State private var confirmCancel=false
     @AppStorage("nativeAgentPendingLaunchV1") private var pendingLaunch=""
@@ -75,21 +75,24 @@ struct NativeAgentRunPanel:View {
     private var canAutoLaunch:Bool {canLaunch && connection.permits("work-changes:write")}
     private var canLaunch:Bool {connection.permits("runs:launch") && connection.permits("mcp:read") && connection.permits("runs:read")}
     private var target:UUID? {attachedRun ?? UUID(uuidString:lastRun)}
+    private var recoveryObservation:NativeRunRecoveryObservation? {
+        current.map{NativeRunRecoveryObservation(runID:$0.id,status:$0.status,isFresh:!observationStale)}
+    }
     private var allMessages:[NativeChatLine] {(try? JSONDecoder().decode([NativeChatLine].self,from:chatData)) ?? []}
     private var messages:[NativeChatLine] {allMessages.filter{$0.run==(sideChatRun ?? target)}}
     private var canContinue:Bool {
-        attachedRun==nil && canAutoLaunch && !stale && !busy && !launchUnconfirmed &&
+        attachedRun==nil && canAutoLaunch && !observationStale && !busy && !launchUnconfirmed &&
         (target==nil || ["complete","blocked","cancelled"].contains(current?.status ?? ""))
     }
     private var canQueue:Bool {
-        attachedRun==nil && canAutoLaunch && !stale && !busy && !launchUnconfirmed &&
+        attachedRun==nil && canAutoLaunch && !observationStale && !busy && !launchUnconfirmed &&
         current?.active==true && queuedGoal.isEmpty
     }
     private var activity:[NativeRunSummary.Event] {
         Array((current?.journal ?? []).filter{["tool","tool_result","program_tool_intent","failure","icm_initialized","icm_bootstrap","icm_maintained","workspace_selected","review_accepted","review_rejected","speculative_review"].contains($0.kind)}.suffix(35))
     }
     private var statusText:String {
-        if stale {return "Last known · disconnected"}
+        if observationStale {return "Last known · disconnected"}
         switch current?.status {
         case "running":return "Working"
         case "complete":return "Completed"
@@ -127,7 +130,7 @@ struct NativeAgentRunPanel:View {
             }
         }
         .task(id:connection.capabilitySignature+"|"+(target?.uuidString ?? "")) {
-            current=nil;stale=false
+            current=nil;observationStale=false
             while !Task.isCancelled {
                 await refresh()
                 do {try await Task.sleep(nanoseconds:3_000_000_000)}catch{return}
@@ -145,7 +148,7 @@ struct NativeAgentRunPanel:View {
             VStack(alignment:.leading,spacing:3) {
                 Text("MIATA").font(.headline)
                 HStack(spacing:5) {
-                    if current?.active==true && !stale {ProgressView().controlSize(.mini)}
+                    if current?.active==true && !observationStale {ProgressView().controlSize(.mini)}
                     Text(statusText).font(.caption).foregroundStyle(Palette.muted)
                 }
             }
@@ -159,14 +162,14 @@ struct NativeAgentRunPanel:View {
                 if attachedRun==nil {
                     Button("New conversation",systemImage:"square.and.pencil"){
                         guard current?.active != true,!launchUnconfirmed,!busy else {return}
-                        lastRun="";current=nil;objective="";question="";message="";chatError="";stale=false;queuedGoal="";queuedAfter=""
+                        lastRun="";current=nil;objective="";question="";message="";chatError="";observationStale=false;queuedGoal="";queuedAfter=""
                     }.disabled(current?.active==true || launchUnconfirmed || busy)
                 }
                 Button("Refresh",systemImage:"arrow.clockwise"){Task {await refresh()}}
-                if current?.status=="interrupted",canLaunch,let id=current?.id {
+                if NativeRunRecoveryPolicy.canResume(recoveryObservation,for:target),canLaunch,let id=current?.id {
                     Button("Resume task",systemImage:"play.fill"){Task {await action("resume",id:id)}}
                 }
-                if current?.active==true && connection.permits("runs:cancel"){
+                if current?.active==true && !observationStale && connection.permits("runs:cancel"){
                     Button("Cancel task",role:.destructive){confirmCancel=true}
                 }
             } label:{Image(systemName:"ellipsis.circle").font(.title2).foregroundStyle(Palette.muted)}
@@ -219,7 +222,7 @@ struct NativeAgentRunPanel:View {
                         } label: {
                             Label("Try again",systemImage:"arrow.clockwise").font(.subheadline.weight(.semibold))
                         }.buttonStyle(.borderedProminent).tint(Palette.orange)
-                            .disabled(busy || stale || launchUnconfirmed)
+                            .disabled(busy || observationStale || launchUnconfirmed)
                         Text("Starts a fresh isolated run. The failed checkpoint is retained.").font(.caption2).foregroundStyle(Palette.muted)
                     }
                     if let f=run.workers.first(where:{$0.phase=="blocked"})?.lastFailure {Text(f).font(.caption.monospaced()).foregroundStyle(.orange).textSelection(.enabled)}
@@ -234,7 +237,7 @@ struct NativeAgentRunPanel:View {
             }
         } else if target != nil {
             if !pendingPrompt.isEmpty {bubble(pendingPrompt,user:true)}
-            Text(stale ? "Cannot retrieve this task yet." : "Connecting to the task…").foregroundStyle(Palette.muted)
+            Text(observationStale ? "Cannot retrieve this task yet." : "Connecting to the task…").foregroundStyle(Palette.muted)
         } else {
             VStack(alignment:.leading,spacing:10) {
                 Image(systemName:"sparkle").font(.largeTitle).foregroundStyle(Palette.orange)
@@ -366,17 +369,17 @@ struct NativeAgentRunPanel:View {
             guard !Task.isCancelled,signature==connection.capabilitySignature,id==target,data.count<=4*1024*1024 else {return}
             let run=try JSONDecoder().decode(NativeRunSummary.self,from:data)
             guard run.id==id else {throw HotwireAPIError.invalidIdentifier}
-            current=run;stale=false;message=""
+            current=run;observationStale=false;message=""
             if pendingLaunch==id.uuidString {pendingLaunch="";pendingPrompt="";pendingParent="";objective=""}
             if queuedAfter==id.uuidString,!queuedGoal.isEmpty,canContinue {
                 objective=queuedGoal;queuedGoal="";queuedAfter=""
                 Task {await submitMain()}
             }
-        } catch {if !Task.isCancelled && signature==connection.capabilitySignature {stale=true;message="Run observation unavailable. Do not assume completion."}}
+        } catch {if !Task.isCancelled && signature==connection.capabilitySignature {observationStale=true;message="Run observation unavailable. Do not assume completion."}}
     }
     @MainActor private func launch(retry:Bool=false) async {
         guard canAutoLaunch,!busy,attachedRun==nil,current?.active != true,
-              (retry ? launchUnconfirmed : (!stale && !launchUnconfirmed)) else {return}
+              (retry ? launchUnconfirmed : (!observationStale && !launchUnconfirmed)) else {return}
         let prompt=(retry ? pendingPrompt:objective).trimmingCharacters(in:.whitespacesAndNewlines)
         guard !prompt.isEmpty,prompt.utf8.count<=8192 else {return}
         busy=true;defer {busy=false}
@@ -391,12 +394,12 @@ struct NativeAgentRunPanel:View {
             guard signature==connection.capabilitySignature,data.count<=4*1024*1024 else {throw HotwireAPIError.unavailable}
             let run=try JSONDecoder().decode(NativeRunSummary.self,from:data)
             guard run.id==requestID else {throw HotwireAPIError.invalidIdentifier}
-            current=run;lastRun=run.id.uuidString;pendingLaunch="";pendingPrompt="";pendingParent="";stale=false;objective="";message=""
+            current=run;lastRun=run.id.uuidString;pendingLaunch="";pendingPrompt="";pendingParent="";observationStale=false;objective="";message=""
         } catch {
             // A timeout is not evidence that no run was created. Never auto-submit twice.
             let e=error as NSError
             if !retry && e.domain=="HOTWIRE HTTP" && [400,401,403].contains(e.code) {
-                pendingLaunch="";pendingPrompt="";pendingParent="";lastRun=previous;stale=false;objective=prompt
+                pendingLaunch="";pendingPrompt="";pendingParent="";lastRun=previous;observationStale=false;objective=prompt
                 message="Task rejected. Check MIATA connection, active tasks and access."
             } else {
                 message="Launch not confirmed. Check the run or retry the same request."
@@ -405,7 +408,8 @@ struct NativeAgentRunPanel:View {
     }
     @MainActor private func action(_ name:String,id:UUID) async {
         guard !busy,["cancel","resume"].contains(name),current?.id==id else {return}
-        guard name=="cancel" ? connection.permits("runs:cancel"):canLaunch else {return}
+        guard name=="cancel" ? !observationStale && current?.active==true && connection.permits("runs:cancel"):
+            canLaunch && NativeRunRecoveryPolicy.canResume(recoveryObservation,for:target) else {return}
         busy=true;defer{busy=false}
         let signature=connection.capabilitySignature
         do {
@@ -413,7 +417,10 @@ struct NativeAgentRunPanel:View {
             guard signature==connection.capabilitySignature,data.count<=4*1024*1024 else {throw HotwireAPIError.unavailable}
             let run=try JSONDecoder().decode(NativeRunSummary.self,from:data)
             guard run.id==id else {throw HotwireAPIError.invalidIdentifier}
-            current=run;stale=false;message=""
-        } catch {message="Action outcome unavailable. Refresh run before retrying."}
+            current=run;observationStale=false;message=""
+        } catch {
+            observationStale=true
+            message="Action outcome unavailable. Refresh run before retrying."
+        }
     }
 }

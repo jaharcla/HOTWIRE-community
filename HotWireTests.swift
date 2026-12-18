@@ -240,3 +240,56 @@ final class HotWireStateTests: XCTestCase {
         XCTAssertEqual(retrieved.policyNotes, "Test policy", "Settings should persist")
     }
 }
+
+final class NativeAgentPresentationTests: XCTestCase {
+    func testReportedStallIsVisibleButDoesNotImplyRecovery() {
+        let phase=NativeAgentPhase("stalled")
+
+        XCTAssertEqual(phase.label,"Stalled")
+        XCTAssertTrue(phase.needsAttention)
+        XCTAssertTrue(phase.guidance?.contains("Refresh") == true)
+    }
+
+    func testUnknownPhaseIsPreservedForForwardCompatibility() {
+        let phase=NativeAgentPhase("waiting-for-executor")
+        let empty=NativeAgentPhase("")
+        let padded=NativeAgentPhase(" Stalled ")
+
+        XCTAssertEqual(phase.label,"Waiting For Executor")
+        XCTAssertNil(phase.guidance)
+        XCTAssertEqual(empty.label,"Unknown")
+        XCTAssertEqual(padded.label,"Stalled")
+        XCTAssertTrue(padded.needsAttention)
+    }
+
+    func testWaitingWorkerPollIsNotLabeledAsHeartbeat() {
+        let observation=NativeAgentContactObservation.resolve(heartbeat:nil,waitingWorkerPoll:1_800_000_000)
+
+        XCTAssertEqual(observation.map(\.kind),[.waitingWorkerPoll])
+        XCTAssertEqual(observation.first?.kind.label,"Last waiting-worker poll")
+    }
+
+    func testContactObservationsKeepTheirKindAndSortNewestFirst() {
+        let observation=NativeAgentContactObservation.resolve(heartbeat:1_800_000_000,waitingWorkerPoll:1_800_000_010)
+
+        XCTAssertEqual(observation.map(\.kind),[.waitingWorkerPoll,.heartbeat])
+        XCTAssertEqual(observation[0].timestamp,Date(timeIntervalSince1970:1_800_000_010))
+        XCTAssertEqual(observation[1].timestamp,Date(timeIntervalSince1970:1_800_000_000))
+    }
+
+    func testInvalidContactTimeIsRetainedAsUnavailable() {
+        let observation=NativeAgentContactObservation.resolve(heartbeat:.infinity,waitingWorkerPoll:nil)
+
+        XCTAssertEqual(observation.map(\.kind),[.heartbeat])
+        XCTAssertNil(observation.first?.timestamp)
+    }
+
+    func testResumeRequiresFreshInterruptedRunState() {
+        let runID=UUID()
+        XCTAssertTrue(NativeRunRecoveryPolicy.canResume(.init(runID:runID,status:"interrupted",isFresh:true),for:runID))
+        XCTAssertFalse(NativeRunRecoveryPolicy.canResume(.init(runID:runID,status:"interrupted",isFresh:false),for:runID))
+        XCTAssertFalse(NativeRunRecoveryPolicy.canResume(.init(runID:runID,status:"running",isFresh:true),for:runID))
+        XCTAssertFalse(NativeRunRecoveryPolicy.canResume(.init(runID:UUID(),status:"interrupted",isFresh:true),for:runID))
+        XCTAssertFalse(NativeRunRecoveryPolicy.canResume(nil,for:runID))
+    }
+}

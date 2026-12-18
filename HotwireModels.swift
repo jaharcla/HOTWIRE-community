@@ -442,7 +442,118 @@ struct DirectAgentStatus:Decodable {
     let nativeRunID:UUID?
     let executorProtocol:Int?
 }
-struct DirectAgentOverview:Decodable {
+
+enum NativeAgentPhase: Equatable {
+    case running, waiting, blocked, stalled, recovering, interrupted, completed, failed
+    case reported(String)
+
+    init(_ value:String) {
+        switch value.trimmingCharacters(in:.whitespacesAndNewlines).lowercased().replacingOccurrences(of:"_",with:"-") {
+        case "running": self = .running
+        case "waiting", "queued": self = .waiting
+        case "blocked": self = .blocked
+        case "stalled": self = .stalled
+        case "recovering": self = .recovering
+        case "interrupted": self = .interrupted
+        case "complete", "completed": self = .completed
+        case "failed": self = .failed
+        default: self = .reported(value)
+        }
+    }
+
+    var label:String {
+        switch self {
+        case .running: return "Running"
+        case .waiting: return "Waiting"
+        case .blocked: return "Needs attention"
+        case .stalled: return "Stalled"
+        case .recovering: return "Recovering"
+        case .interrupted: return "Paused"
+        case .completed: return "Completed"
+        case .failed: return "Failed"
+        case .reported(let value):
+            let trimmed=value.trimmingCharacters(in:.whitespacesAndNewlines)
+            return trimmed.isEmpty ? "Unknown" : trimmed.replacingOccurrences(of:"-",with:" ").replacingOccurrences(of:"_",with:" ").capitalized
+        }
+    }
+
+    var symbol:String {
+        switch self {
+        case .running: "terminal"
+        case .waiting: "hourglass"
+        case .blocked, .stalled, .failed: "exclamationmark.triangle"
+        case .recovering: "arrow.triangle.2.circlepath"
+        case .interrupted: "pause.circle"
+        case .completed: "checkmark.circle"
+        case .reported: "terminal"
+        }
+    }
+
+    var needsAttention:Bool {
+        switch self {
+        case .blocked, .stalled, .failed: true
+        default: false
+        }
+    }
+
+    var guidance:String? {
+        switch self {
+        case .blocked: "Checkpoint preserved. Review the run before starting another attempt."
+        case .stalled: "MIATA reports this task as stalled. Refresh its run details before retrying or redirecting."
+        case .recovering: "MIATA reports recovery in progress. Wait for the run state to update before taking another action."
+        case .interrupted: "Task paused. Use the run's explicit resume action after reviewing its state."
+        case .failed: "Process exited; a result is not verified. Review the run before retrying."
+        default: nil
+        }
+    }
+}
+
+enum NativeRunRecoveryPolicy {
+    static func canResume(_ observation:NativeRunRecoveryObservation?,for runID:UUID?)->Bool {
+        guard let observation,let runID,observation.runID==runID else {return false}
+        return observation.isFresh && observation.status.lowercased()=="interrupted"
+    }
+}
+
+struct NativeRunRecoveryObservation:Equatable {
+    let runID:UUID
+    let status:String
+    let isFresh:Bool
+}
+
+struct NativeAgentContactObservation: Equatable,Identifiable {
+    enum Kind:String,Equatable {
+        case heartbeat, waitingWorkerPoll
+        var label:String {
+            switch self {
+            case .heartbeat: "Last authenticated heartbeat"
+            case .waitingWorkerPoll: "Last waiting-worker poll"
+            }
+        }
+    }
+    var id:String {kind.rawValue}
+    let kind:Kind
+    let timestamp:Date?
+
+    static func resolve(heartbeat:Double?,waitingWorkerPoll:Double?) -> [NativeAgentContactObservation] {
+        var result:[NativeAgentContactObservation]=[]
+        if let heartbeat {
+            result.append(NativeAgentContactObservation(kind:.heartbeat,
+                timestamp:heartbeat.isFinite ? Date(timeIntervalSince1970:heartbeat):nil))
+        }
+        if let waitingWorkerPoll {
+            result.append(NativeAgentContactObservation(kind:.waitingWorkerPoll,
+                timestamp:waitingWorkerPoll.isFinite ? Date(timeIntervalSince1970:waitingWorkerPoll):nil))
+        }
+        return result.sorted {
+            guard let left=$0.timestamp else {return false}
+            guard let right=$1.timestamp else {return true}
+            return left>right
+        }
+    }
+}
+
+struct DirectAgentOverview: Decodable {
     let enrolledName:String?
     let enrolledRepository:String?
     let automaticRepository:String?

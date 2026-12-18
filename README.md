@@ -11,8 +11,10 @@ MIATA source and project overview: https://github.com/jaharcla/MIATA-community
 This is a sanitized development snapshot from the local HOTWIRE source directory, which identifies itself as build 31. It is not a verified reconstruction of the signed build, a production release or a downloadable IPA. The public copy has not been rebuilt after sanitization. The private development repository and live installation remain separate.
 
 - Swift 6 package targeting iOS 17 or later (`Package.swift`).
-- SwiftUI application, connection, models, views, and test source.
+- SwiftUI application, connection, models, views, and the `HOTWIRENowTests` XCTest target.
 - App assets and icons.
+
+The durable run, journal, checkpoint, and lifecycle state are owned by MIATA; HOTWIRE stores only client-side launch/retry identifiers and queued-goal metadata. While a task is active, new goals are queued and side chat remains separate rather than silently redirecting the running agent. The cloud agent panel presents the phase and contact timestamps reported by MIATA. A waiting-worker poll is shown separately from an authenticated heartbeat, and HOTWIRE labels a task stalled only when MIATA reports that phase. HOTWIRE does not infer liveness from its own clock. Resume is only offered for a freshly observed interrupted run; refresh and use the explicit run action after reviewing current state. MIATA remains responsible for validating every recovery transition.
 
 ## Configuration and development
 

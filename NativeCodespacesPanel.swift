@@ -47,10 +47,24 @@ struct NativeCodespacesPanel:View {
                 }
                 if let observed=lease.observedState {Text("GitHub: "+observed).font(.caption)}
                 if let agent=agentOverview?.agent {
-                    Label("Agent: "+agent.phase.replacingOccurrences(of:"-",with:" "),systemImage:"terminal").font(.subheadline.bold())
+                    let phase=NativeAgentPhase(agent.phase)
+                    Label("Agent: "+phase.label,systemImage:phase.symbol).font(.subheadline.bold())
+                        .foregroundStyle(phase.needsAttention ? Color.orange:Palette.text)
+                    if let guidance=phase.guidance {
+                        Text(guidance).font(.caption).foregroundStyle(phase.needsAttention ? Color.orange:Palette.muted)
+                    }
                     Text(String(agent.events)+" events · "+String(agent.requests)+" model requests").font(.caption)
-                    if let ping=agent.heartbeat ?? agent.waitingWorkerPoll {Text("Last authenticated heartbeat: "+Date(timeIntervalSince1970:ping).formatted(date:.omitted,time:.standard)).font(.caption)}
-                    else {Text("No authenticated worker heartbeat yet").font(.caption).foregroundStyle(Palette.muted)}
+                    let contacts=NativeAgentContactObservation.resolve(heartbeat:agent.heartbeat,waitingWorkerPoll:agent.waitingWorkerPoll)
+                    if contacts.isEmpty {Text("No authenticated worker heartbeat yet").font(.caption).foregroundStyle(Palette.muted)}
+                    else {
+                        ForEach(contacts) { contact in
+                            HStack(spacing:4) {
+                                Text(contact.kind.label+":")
+                                if let timestamp=contact.timestamp {Text(timestamp,style:.relative)}
+                                else {Text("time unavailable")}
+                            }.font(.caption)
+                        }
+                    }
                     if let exit=agent.exitCode {Text("Process exit "+String(exit)+" · result not verified").font(.caption)}
                 } else {
                     Label("Workspace only — no agent attached",systemImage:"exclamationmark.circle").font(.subheadline)
